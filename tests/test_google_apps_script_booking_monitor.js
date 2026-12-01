@@ -320,4 +320,42 @@ test("/cinemas: a day gaining an imax tag gets an IMAX subject",()=>{
   const msg=env.sentinelleEventMessage_(env.sentinelleDiff_(before,after));
   assert.match(msg.subject,/IMAX apparaît/);
 });
+test("audit regressions: multi-date IMAX wave coalesces, active IMAX reminder is protected, late IMAX tag on NOT_YET alerts",()=>{
+  state.set("DOOMSDAY_IMAX_PRIORITY","true");
+  state.set("DOOMSDAY_CRITICAL_REMINDER_V1",JSON.stringify({acked:true}));
+  p(200,[],"2026-12-19");
+  // 1) Multi-date IMAX opening across 6 anchor dates in a single cycle coalesces into 1 alert and preserves earliest date in reminder
+  const waveDates=["2026-12-13","2026-12-14","2026-12-15","2026-12-16","2026-12-17","2026-12-20"];
+  for(const wd of waveDates){
+    p(200,[{time:wd+" 20:00:00",version:"vostfr-ma",tags:["DEFAULT","imax-laser"],status:"available",
+      reservabilityStart:"2026-09-08T13:52:03+00:00",reservabilityEnd:wd+"T23:00:00+00:00",
+      refCmd:"https://s.pathe.ma/fr/V5401S"+wd.slice(-2)+"9/booking",auditoriumName:"7",auditoriumCapacity:"400",isMovie:true}],wd);
+  }
+  const mBefore=mail;
+  const xWave=env.sentinelleCheckWithBookingOnce("2026-11-27T10:00:00Z");
+  assert.equal(xWave.newImaxSessions,6);
+  assert.equal(mail,mBefore+1,"6-date IMAX opening coalesces into 1 e-mail instead of saturating outbox");
+  assert.match(lastMail()[2],/^🎬🚨 IMAX OUVERT.*6 dates : 2026-12-13 → 2026-12-20/);
+  assert.doesNotMatch(lastMail()[1],/format à confirmer/);
+  assert.match(critical().summary,/Date : 2026-12-13/);
+  assert.match(critical().summary,/Autres dates concernées : 2026-12-14, 2026-12-15, 2026-12-16, 2026-12-17, 2026-12-20/);
+  // 2) Lower-priority IMAX PUBLIÉ or UNCERTAIN cannot overwrite the active IMAX OUVERT reminder
+  env.sentinelleArmCritical_(props,"2026-11-27T10:01:00Z","🎬 IMAX PUBLIÉ — AVENGERS: DOOMSDAY\nDate : 2026-12-19");
+  env.sentinelleArmCritical_(props,"2026-11-27T10:01:00Z","⚠️ AVENGERS: DOOMSDAY — SÉANCES PUBLIÉES, VENTE PEUT-ÊTRE OUVERTE\nDate : 2026-12-19");
+  assert.match(critical().summary,/^🎬🚨 IMAX OUVERT/);
+  // 3) Late-added IMAX tag on a NOT_YET session triggers an IMAX publié alert
+  const dLate="2026-12-19";
+  p(200,[{time:dLate+" 17:00:00",version:"vf-ma",tags:["DEFAULT"],status:"available",
+    reservabilityStart:"2026-12-10T10:00:00+00:00",reservabilityEnd:dLate+"T19:20:00+00:00",
+    refCmd:"https://s.pathe.ma/fr/V5401S77777/booking",auditoriumName:"7",auditoriumCapacity:"400",isMovie:true}],dLate);
+  env.sentinelleCheckWithBookingOnce("2026-11-27T10:02:00Z");
+  const mBeforeLate=bodyByChannel.filter(m=>m[0]==="gmail"&&/^🎬 IMAX publié/.test(m[2]||"")).length;
+  p(200,[{time:dLate+" 17:00:00",version:"vf-ma",tags:["DEFAULT","imax-laser"],status:"available",
+    reservabilityStart:"2026-12-10T10:00:00+00:00",reservabilityEnd:dLate+"T19:20:00+00:00",
+    refCmd:"https://s.pathe.ma/fr/V5401S77777/booking",auditoriumName:"7",auditoriumCapacity:"400",isMovie:true}],dLate);
+  const xLate=env.sentinelleCheckWithBookingOnce("2026-11-27T10:03:00Z");
+  assert.equal(xLate.newImaxSessions,1);
+  assert.equal(bodyByChannel.filter(m=>m[0]==="gmail"&&/^🎬 IMAX publié/.test(m[2]||"")).length,mBeforeLate+1);
+  assert.match(lastMail()[2],/^🎬 IMAX publié/);
+});
 console.log("PASS: IMAX priority scenarios");

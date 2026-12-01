@@ -1,4 +1,4 @@
-// PATCH IMAX v2 - verification complete (lecture seule).
+// PATCH IMAX v3 - verification complete (lecture seule).
 // VERIFICATION COMPLETE, en lecture seule : n'envoie aucun message et ne modifie aucun etat.
 function sentinelleSanityCheck() {
 var p = PropertiesService.getScriptProperties(), issues = [], warn = [], r = { patch: DOOMSDAY_IMAX_PATCH.version };
@@ -68,9 +68,10 @@ if (dates.coveragePartial) warn.push("ROTATING_COVERAGE");
 } catch (e) { issues.push("COVERAGE_ERROR"); }
 // 7. Le patch remplace bien les bonnes fonctions
 var mine = { sentinelleDetailedAlert_: "sentinelleImaxPriorityOn_", sentinelleListedAlert_: "sentinelleImaxAlert_",
-sentinelleUncertainAlert_: "hasImax", sentinelleArmCritical_: "INFO (pas IMAX)", sentinelleSendMail_: "htmlBody",
-sentinelleCriticalReminderTick_: "mailReminderSteps", sentinelleDetailedSmallSnapshot_: "sentinelleIsImax_",
-sentinelleEventMessage_: "IMAX apparaît" };
+sentinelleUncertainAlert_: "hasImax", sentinelleArmCritical_: "sentinelleCriticalPriority_", sentinelleSendMail_: "htmlBody",
+sentinelleCriticalReminderTick_: "hasLaterMailStep", sentinelleDetailedSmallSnapshot_: "sentinelleIsImax_",
+sentinelleDetailedNewlyListed_: "before.imax", sentinelleEnqueue_: "sentinelleAlertPriority_",
+sentinelleSessionLine_: "sentinelleIsImax_", sentinelleEventMessage_: "IMAX apparaît" };
 var G = typeof globalThis !== "undefined" ? globalThis : (function () { return this; })();
 Object.keys(mine).forEach(function (f) {
 var fn = G[f];
@@ -84,13 +85,15 @@ if (loop.indexOf(needle) === -1) issues.push("MAIN_LOOP_CHANGED: " + needle);
 });
 // 8. Simulation des alertes (sans envoi)
 var imaxS = { localTime: "2026-12-18 20:00:00", version: "vostfr-ma", tags: ["DEFAULT", "IMAX-LASER"], auditorium: "7",
-bookingUrl: "https://s.pathe.ma/fr/V5401S1/booking", status: "available" };
+bookingUrl: "https://s.pathe.ma/fr/V5401S1/booking", status: "available", imaxByTag: false, imaxByAuditorium: false };
 var stdS = { localTime: "2026-12-18 10:30:00", version: "vf-ma", tags: ["DEFAULT"], auditorium: "1",
 bookingUrl: "https://s.pathe.ma/fr/V5401S2/booking", status: "available" };
 var sim = {
 open: sentinelleDetailedAlert_("2026-12-18", [stdS, imaxS]).subject,
 std: sentinelleDetailedAlert_("2026-12-18", [stdS]).subject,
 uncertain: sentinelleUncertainAlert_("2026-12-18", [imaxS]).subject,
+imaxLaserLine: sentinelleSessionLine_(imaxS),
+imaxOutboxPrio: sentinelleAlertPriority_("🎬🚨 IMAX OUVERT — Doomsday Pathé Californie 2026-12-18"),
 programme: sentinelleEventMessage_({ type: "PROGRAMME_CHANGE", added: [], removed: [], totalDays: 1, firstObservation: false,
 updated: [{ date: "2026-12-18", versions: ["vf-ma"], tags: ["DEFAULT", "imax"] }] }).subject
 };
@@ -99,6 +102,8 @@ if (sim.open.indexOf("IMAX OUVERT") === -1) issues.push("SIM_IMAX_OPEN");
 if (sim.std.indexOf("pas IMAX") === -1) issues.push("SIM_STANDARD");
 if (sim.uncertain.indexOf("IMAX") === -1) issues.push("SIM_UNCERTAIN");
 if (sim.programme.indexOf("IMAX") === -1) issues.push("SIM_PROGRAMME");
+if (sim.imaxLaserLine.indexOf("IMAX") === -1 || sim.imaxLaserLine.indexOf("format à confirmer") !== -1) issues.push("SIM_SESSION_LINE");
+if (sim.imaxOutboxPrio < 3) issues.push("SIM_OUTBOX_PRIORITY");
 // 9. Pathe repond-il en ce moment ? (lecture seule)
 try {
 var resp = UrlFetchApp.fetch(DOOMSDAY_SENTINEL.endpoint, { muteHttpExceptions: true, headers: { Accept: "application/json" } });
@@ -118,4 +123,3 @@ r.issues = issues; r.warnings = warn; r.ok = issues.length === 0;
 console.log(JSON.stringify(r, null, 1));
 return r;
 }
-

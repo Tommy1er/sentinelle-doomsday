@@ -207,55 +207,136 @@ function sentinelleCheckOnce() {
   }
 }
 
+function sentinelleAlertPriority_(subject) {
+  var s = String(subject || "");
+  if (/^🎬🚨|IMAX OUVERT/i.test(s)) return 3;
+  if (/^🎬|\bIMAX\b/i.test(s)) return 2;
+  if (/^🚨|MAINTENANT/.test(s)) return 1;
+  return 0;
+}
+
+function sentinelleOutboxMergePrefix_(subject) {
+  var s = String(subject || "");
+  var prefixes = [
+    "🎬🚨 IMAX OUVERT — Doomsday Pathé Californie",
+    "🎬 IMAX publié — Doomsday Pathé Californie",
+    "🎬⚠️ IMAX — vente peut-être ouverte : vérifie MAINTENANT",
+    "ℹ️ DOOMSDAY — séances classiques ajoutées (pas IMAX)",
+    "📅 DOOMSDAY — séances publiées Pathé Californie"
+  ];
+  for (var i = 0; i < prefixes.length; i++) {
+    if (s.indexOf(prefixes[i] + " ") === 0) return prefixes[i];
+  }
+  return null;
+}
+
+function sentinelleMergeAlertBody_(existingBody, incomingBody, dates) {
+  var detailLines = String(incomingBody || "").split("\n").filter(function(line) {
+    return /^(Date : |Ouverture des ventes annoncée : |- |  Réserver : |  Lien : |… et )/.test(line);
+  });
+  var block = detailLines.length ? "\n" + detailLines.join("\n") : "";
+  var base = String(existingBody || "");
+  var footerIdx = base.indexOf("\nLaser : ");
+  if (footerIdx === -1) footerIdx = base.indexOf("\nFiche officielle : ");
+  var merged = footerIdx !== -1
+    ? base.slice(0, footerIdx) + block + base.slice(footerIdx)
+    : base + block;
+  if (merged.length > 2200) {
+    var summary = "\n\nDates concernées (" + dates.length + ") : " + dates.join(", ") +
+      "\nFiche officielle : " + DOOMSDAY_SENTINEL.publicPage;
+    merged = base.slice(0, Math.max(0, 2200 - summary.length)) + summary;
+  }
+  return merged;
+}
+
 function sentinelleEnqueue_(props, subject, body) {
   var outbox = sentinelleReadJsonProperty_(props, DOOMSDAY_SENTINEL.outboxKey, []);
   if (!Array.isArray(outbox)) throw new Error("Corrupt outbox");
-  // Apps Script enforces 9 KB per property value. Keep the complete
-  // official URL at the end even if a long change list is truncated.
-  var maxBody = 1200;
-  if (body.length > maxBody) {
-    body = body.slice(0, 900) + "\n\n… Détails supplémentaires : consulter Pathé.\n" +
-      DOOMSDAY_SENTINEL.publicPage;
+  subject = String(subject || "").slice(0, 140);
+  body = String(body || "");
+  var prefix = sentinelleOutboxMergePrefix_(subject);
+  var dm = /\b(\d{4}-\d{2}-\d{2})\b/.exec(subject);
+  var date = dm ? dm[1] : null;
+  // Coalesce unsent multi-date alerts of the same category within a cycle so
+  // a wave across >4 dates never saturates the outbox or wastes mail quota.
+  var merged = false;
+  if (prefix && date) {
+    for (var m = outbox.length - 1; m >= 0; m--) {
+      var candidate = outbox[m];
+      if (!candidate || !Array.isArray(candidate.pending) || candidate.pending.length !== 2) continue;
+      var candPrefix = candidate.mergePrefix || sentinelleOutboxMergePrefix_(candidate.subject);
+      if (candPrefix !== prefix) continue;
+      var dates = Array.isArray(candidate.dates) ? candidate.dates.slice() : [];
+      if (!dates.length) {
+        var cm = /\b(\d{4}-\d{2}-\d{2})\b/.exec(String(candidate.subject || ""));
+        if (cm) dates.push(cm[1]);
+      }
+      if (dates.indexOf(date) === -1) dates.push(date);
+      dates.sort();
+      candidate.dates = dates;
+      candidate.mergePrefix = prefix;
+      candidate.subject = (dates.length > 1
+        ? prefix + " (" + dates.length + " dates : " + dates[0] + " → " + dates[dates.length - 1] + ")"
+        : prefix + " " + dates[0]).slice(0, 140);
+      candidate.body = sentinelleMergeAlertBody_(candidate.body, body, dates);
+      merged = true;
+      break;
+    }
   }
-  subject = subject.slice(0, 140);
-  // When every channel is down, do not brick the detector once its queue is
-  // saturated. Coalesce the newest item while retaining the older pending items.
-  // A re-armed Telegram channel receives an updated event, not the old item.
-  // Never let a routine status message overwrite a pending opening alert.
-  var critical = function(text) { return /^🚨|MAINTENANT/.test(String(text || "")); };
-  if (outbox.length >= 4) {
-    var targetIndex = outbox.length - 1;
-    for (var k = outbox.length - 1; k >= 0; k--) {
-      if (!critical(outbox[k].subject)) { targetIndex = k; break; }
+  if (!merged) {
+    // Apps Script enforces 9 KB per property value. Keep the complete
+    // official URL at the end even if a long change list is truncated.
+    var maxBody = 1200;
+    if (body.length > maxBody) {
+      body = body.slice(0, 900) + "\n\n… Détails supplémentaires : consulter Pathé.\n" +
+        DOOMSDAY_SENTINEL.publicPage;
     }
-    if (critical(outbox[targetIndex].subject) && !critical(subject)) {
-      console.log("Outbox saturated with critical alerts; routine notice dropped");
-      return;
+    // When every channel is down, do not brick the detector once its queue is
+    // saturated. Never let a lower-priority notice overwrite or drop a pending
+    // IMAX or opening alert.
+    var incomingPrio = sentinelleAlertPriority_(subject);
+    if (outbox.length >= 4) {
+      var targetIndex = outbox.length - 1;
+      var lowestPrio = Infinity;
+      for (var k = outbox.length - 1; k >= 0; k--) {
+        var prio = sentinelleAlertPriority_(outbox[k].subject);
+        if (prio < lowestPrio) { lowestPrio = prio; targetIndex = k; }
+      }
+      if (lowestPrio > incomingPrio || (lowestPrio >= 1 && incomingPrio === 0)) {
+        console.log("Outbox saturated with higher-priority alerts; routine notice dropped");
+        return;
+      }
+      var latest = outbox[targetIndex];
+      latest.id = new Date().getTime() + "-" + Math.random().toString(36).slice(2, 8);
+      latest.subject = subject;
+      latest.body = "⚠️ Plusieurs évolutions se sont produites pendant une panne d'alertes.\n" + body;
+      latest.pending = ["telegram", "gmail"];
+      if (prefix && date) { latest.mergePrefix = prefix; latest.dates = [date]; }
+      else { delete latest.mergePrefix; delete latest.dates; }
+    } else {
+      var entry = { id: new Date().getTime() + "-" + Math.random().toString(36).slice(2, 8),
+                    subject: subject, body: body, pending: ["telegram", "gmail"] };
+      if (prefix && date) { entry.mergePrefix = prefix; entry.dates = [date]; }
+      outbox.push(entry);
     }
-    var latest = outbox[targetIndex];
-    latest.id = new Date().getTime() + "-" + Math.random().toString(36).slice(2, 8);
-    latest.subject = subject;
-    latest.body = "⚠️ Plusieurs évolutions se sont produites pendant une panne d'alertes.\n" + body;
-    latest.pending = ["telegram", "gmail"];
-  } else {
-    outbox.push({ id: new Date().getTime() + "-" + Math.random().toString(36).slice(2, 8),
-                  subject: subject, body: body, pending: ["telegram", "gmail"] });
   }
   var encoded = JSON.stringify(outbox);
   // Count actual UTF-8 bytes, not JavaScript UTF-16 code units. When Google
-  // Script Properties would exceed its 9-KB/value cap, preserve the latest
-  // actionable alert rather than permanently blocking all future checks.
+  // Script Properties would exceed its 9-KB/value cap, preserve the highest-
+  // priority actionable alert rather than permanently blocking all future checks.
   var byteLength = encodeURIComponent(encoded).replace(/%[0-9A-F]{2}/g, "x").length;
   if (byteLength > 8000) {
-    var last = outbox[outbox.length - 1];
-    for (var c = outbox.length - 1; c >= 0; c--) {
-      if (critical(outbox[c].subject)) { last = outbox[c]; break; }
+    var best = outbox[outbox.length - 1];
+    var bestPrio = sentinelleAlertPriority_(best.subject);
+    for (var c = outbox.length - 2; c >= 0; c--) {
+      var cp = sentinelleAlertPriority_(outbox[c].subject);
+      if (cp > bestPrio) { best = outbox[c]; bestPrio = cp; }
     }
-    last.body = "⚠️ Plusieurs alertes accumulées pendant une panne de livraison.\n" +
-      "Dernière évolution : " + body.slice(0, 400) +
+    best.body = "⚠️ Plusieurs alertes accumulées pendant une panne de livraison.\n" +
+      "Dernière évolution : " + String(best.body || body).slice(0, 400) +
       "\nConsulter immédiatement : " + DOOMSDAY_SENTINEL.publicPage;
-    last.pending = ["telegram", "gmail"];
-    outbox = [last];
+    best.pending = ["telegram", "gmail"];
+    outbox = [best];
     console.log("Pending alerts coalesced to remain within Script Properties quota");
   }
   props.setProperty(DOOMSDAY_SENTINEL.outboxKey, JSON.stringify(outbox));
@@ -283,6 +364,10 @@ function sentinelleSendTelegram_(props, text) {
   }
 }
 
+function sentinelleHtmlEscape_(t) {
+  return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function sentinelleSendMail_(props, subject, text) {
   var address = props.getProperty(DOOMSDAY_SENTINEL.secretEmail);
   if (!address || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
@@ -290,7 +375,18 @@ function sentinelleSendMail_(props, subject, text) {
   }
   // Sends via the current Google Apps Script user's own account.
   // No Gmail password, Google SMTP credential or external service required.
-  MailApp.sendEmail({ to: address, subject: subject, body: text });
+  var msg = { to: address, subject: subject, body: text, name: "Sentinelle Doomsday" };
+  if (/^(🎬|🔁|⚠️|🚨)/.test(String(subject))) {
+    var lines = String(text).split("\n");
+    var html = lines.map(function(l) {
+      return sentinelleHtmlEscape_(l).replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>');
+    }).join("<br>");
+    msg.htmlBody = '<div style="font-family:Arial,sans-serif">' +
+      '<div style="background:#b00020;color:#fff;font-size:22px;font-weight:bold;padding:14px;border-radius:6px">' +
+      sentinelleHtmlEscape_(subject) + '</div><div style="font-size:16px;line-height:1.5;padding:12px 4px">' +
+      html + '</div></div>';
+  }
+  MailApp.sendEmail(msg);
 }
 
 function sentinelleFlushOutbox_(props) {

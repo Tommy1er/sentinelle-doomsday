@@ -33,6 +33,8 @@ var DOOMSDAY_BOOKING_V1 = {
   criticalKey: "DOOMSDAY_CRITICAL_REMINDER_V1",
   maxReminders: 12,              // one per cycle: about one hour at 5 minutes
   reminderMinGapMs: 4 * 60000,
+  mailReminderSteps: [1, 2, 3, 6, 9, 12],
+  mailQuotaReserve: 5,
   freshnessKey: "DOOMSDAY_DETAIL_FRESHNESS_V1",
   // Every candidate date must have had a healthy detailed read within this
   // window for the heartbeat to be sent while the calendar is rotated.
@@ -115,7 +117,7 @@ function sentinelleDetailedSmallSnapshot_(signals) {
   // Only what the change detector needs. Alert text is built from live signals.
   var result = signals.map(function(s) {
     return { id: s.id, open: s.bookingProposedByApi === true,
-      imax: s.imaxByTag === true || s.imaxByAuditorium === true,
+      imax: sentinelleIsImax_(s),
       st: s.salesState === "UNCERTAIN" ? "U" : s.salesState === "NOT_YET" ? "N" : s.salesState === "ENDED" ? "E" : "O" };
   });
   // Script Properties cap a value at 9 KB: ~140 sessions for one date here.
@@ -136,11 +138,12 @@ function sentinelleDetailedNewlyListed_(oldSnapshot, currentSnapshot) {
   var previous = {};
   (oldSnapshot || []).forEach(function(s) { previous[s.id] = s; });
   // New non-open sessions, plus any known session that has just become
-  // UNCERTAIN (e.g. sales start passed but no recognised link appeared).
+  // UNCERTAIN or gained an IMAX tag/hall before sales open.
   return currentSnapshot.filter(function(s) {
     if (s.open || s.st === "E") return false;
     var before = previous[s.id];
-    return !before || (s.st === "U" && before.st !== "U" && !before.open);
+    return !before || (s.st === "U" && before.st !== "U" && !before.open) ||
+      (s.imax && !before.imax);
   });
 }
 
@@ -154,8 +157,9 @@ function sentinelleCasablancaTime_(iso) {
 function sentinelleSessionLine_(s) {
   var room = s.auditorium ? " — salle " + s.auditorium +
     (s.auditoriumCapacity ? " (" + s.auditoriumCapacity + " places)" : "") : "";
-  var imax = s.imaxByAuditorium ? " — 🎯 IMAX (Laser à confirmer sur la page de réservation)"
-    : s.imaxByTag ? " — IMAX (Laser non confirmé)" : " — format à confirmer";
+  var imaxByAud = s.imaxByAuditorium === true || (s.auditorium && /imax/i.test(String(s.auditorium)));
+  var imax = imaxByAud ? " — 🎯 IMAX (Laser à confirmer sur la page de réservation)"
+    : sentinelleIsImax_(s) ? " — IMAX (Laser non confirmé)" : " — format à confirmer";
   return "- " + s.localTime.slice(0, 16) + " — " + s.version + room + imax;
 }
 
@@ -180,7 +184,12 @@ function sentinelleDetailedAlert_(date, opened) {
   };
 }
 
-function sentinelleIsImax_(s) { return s.imaxByTag === true || s.imaxByAuditorium === true; }
+function sentinelleIsImax_(s) {
+  if (!s) return false;
+  if (s.imaxByTag === true || s.imaxByAuditorium === true) return true;
+  var bits = (Array.isArray(s.tags) ? s.tags : []).concat([s.version || "", s.auditorium || ""]);
+  return bits.some(function(t) { return /imax/i.test(String(t)); });
+}
 
 function sentinelleImaxAlert_(date, sessions, opened) {
   var lines = [
@@ -206,8 +215,9 @@ function sentinelleImaxAlert_(date, sessions, opened) {
 }
 
 function sentinelleUncertainAlert_(date, uncertain) {
+  var hasImax = uncertain.some(sentinelleIsImax_);
   var lines = [
-    "⚠️ AVENGERS: DOOMSDAY — SÉANCES PUBLIÉES, VENTE PEUT-ÊTRE OUVERTE",
+    (hasImax ? "🎬⚠️ IMAX — " : "⚠️ ") + "AVENGERS: DOOMSDAY — SÉANCES PUBLIÉES, VENTE PEUT-ÊTRE OUVERTE",
     "Cinéma : Pathé Californie — Casablanca",
     "Date : " + date,
     "La fenêtre de vente n'est pas fermée, mais la sentinelle ne reconnaît pas le lien ou le statut de Pathé.",
@@ -223,8 +233,11 @@ function sentinelleUncertainAlert_(date, uncertain) {
     lines.push("Note : un lien hors domaine Pathé a été ignoré par sécurité. Passe par pathe.ma ou l'appli officielle.");
   }
   lines.push("Fiche officielle : " + DOOMSDAY_SENTINEL.publicPage);
-  return { subject: "⚠️ DOOMSDAY — séances publiées, vente peut-être ouverte : vérifie MAINTENANT " + date,
-    body: lines.join("\n") };
+  return {
+    subject: (hasImax ? "🎬⚠️ IMAX — vente peut-être ouverte : vérifie MAINTENANT "
+      : "⚠️ DOOMSDAY — séances publiées, vente peut-être ouverte : vérifie MAINTENANT ") + date,
+    body: lines.join("\n")
+  };
 }
 
 function sentinelleListedAlert_(date, listed) {
@@ -292,14 +305,66 @@ function sentinelleTelegramApi_(props, method, payload) {
   return data.result;
 }
 
+function sentinelleCriticalPriority_(summary) {
+  var head = String(summary || "").split("\n")[0];
+  if (/^INFO \(pas IMAX\)/.test(head)) return 0;
+  if (/^🎬🚨|IMAX OUVERT/i.test(head)) return 4;
+  if (/^🎬⚠️|IMAX.*PEUT-ÊTRE OUVERTE/i.test(head)) return 3;
+  if (/^🎬|IMAX PUBLIÉ/i.test(head)) return 2;
+  return 1;
+}
+
 function sentinelleArmCritical_(props, nowIso, summary) {
+  var text = String(summary || "");
+  var prio = sentinelleCriticalPriority_(text);
+  if (prio === 0) return;
+  var existing = null;
+  try { existing = sentinelleReadJsonProperty_(props, DOOMSDAY_BOOKING_V1.criticalKey, null); } catch (_) { existing = null; }
+  var active = existing && !existing.acked && (Number(existing.sent || 0) < DOOMSDAY_BOOKING_V1.maxReminders);
+  if (active) {
+    var existingPrio = typeof existing.priority === "number" ? existing.priority : sentinelleCriticalPriority_(existing.summary);
+    // Never let a lower-priority alert overwrite an unacknowledged urgent alert (e.g. IMAX OUVERT).
+    if (prio < existingPrio) return;
+    if (prio === existingPrio) {
+      var dmNew = /^Date\s*:\s*(\d{4}-\d{2}-\d{2})/m.exec(text);
+      var newDate = dmNew ? dmNew[1] : null;
+      var sameCycle = existing.armedAt === nowIso ||
+        (Math.abs(Date.parse(nowIso) - Date.parse(existing.armedAt)) < 60000 && Number(existing.sent || 0) === 0);
+      if (newDate && (sameCycle || prio >= 2)) {
+        var dates = Array.isArray(existing.dates) ? existing.dates.slice() : [];
+        var dmOld = /^Date\s*:\s*(\d{4}-\d{2}-\d{2})/m.exec(String(existing.summary || ""));
+        if (!dates.length && dmOld) dates.push(dmOld[1]);
+        if (dates.indexOf(newDate) === -1) dates.push(newDate);
+        dates.sort();
+        var primaryDate = dmOld ? dmOld[1] : dates[0];
+        var others = dates.filter(function(d) { return d !== primaryDate; });
+        var baseSummary = String(existing.summary || "").replace(/\nAutres dates concernées : [^\n]*/g, "");
+        if (others.length) {
+          var note = "\nAutres dates concernées : " + others.join(", ");
+          baseSummary = baseSummary.slice(0, Math.max(0, 700 - note.length)) + note;
+        }
+        existing.dates = dates;
+        existing.priority = existingPrio;
+        existing.summary = baseSummary.slice(0, 700);
+        if (!sameCycle) {
+          existing.armedAt = nowIso;
+          existing.sent = 0;
+          delete existing.lastTickAt;
+        }
+        props.setProperty(DOOMSDAY_BOOKING_V1.criticalKey, JSON.stringify(existing));
+        return;
+      }
+    }
+  }
+  var dm = /^Date\s*:\s*(\d{4}-\d{2}-\d{2})/m.exec(text);
   props.setProperty(DOOMSDAY_BOOKING_V1.criticalKey, JSON.stringify({
     nonce: new Date().getTime().toString(36) + Math.random().toString(36).slice(2, 8),
-    armedAt: nowIso, summary: summary.slice(0, 700), sent: 0, acked: false
+    armedAt: nowIso, priority: prio, dates: dm ? [dm[1]] : [],
+    summary: text.slice(0, 700), sent: 0, acked: false
   }));
 }
 
-/** Re-sends the critical alert on Telegram each cycle until the user taps "J'ai vu" or replies. */
+/** Re-sends the critical alert on Telegram (and e-mail milestones) until the user taps "J'ai vu" or replies. */
 function sentinelleCriticalReminderTick_(props, nowIso) {
   var rec = sentinelleReadJsonProperty_(props, DOOMSDAY_BOOKING_V1.criticalKey, null);
   if (!rec || rec.acked) return "NONE";
@@ -307,36 +372,69 @@ function sentinelleCriticalReminderTick_(props, nowIso) {
   var now = Date.parse(nowIso), armed = Date.parse(rec.armedAt);
   if (!isFinite(now) || !isFinite(armed)) return "INVALID";
   if (now - armed < DOOMSDAY_BOOKING_V1.reminderMinGapMs * (rec.sent + 1)) return "WAITING";
+  if (rec.lastTickAt) {
+    var lastTick = Date.parse(rec.lastTickAt);
+    if (isFinite(lastTick) && now - lastTick < DOOMSDAY_BOOKING_V1.reminderMinGapMs) return "WAITING";
+  }
   var chat = String(props.getProperty(DOOMSDAY_SENTINEL.secretChat) || "");
-  try {
-    var updates = sentinelleTelegramApi_(props, "getUpdates", { limit: 100, timeout: 0 });
-    (Array.isArray(updates) ? updates : []).some(function(u) {
-      var q = u && u.callback_query, m = u && u.message;
-      var tapped = q && q.data === "seen:" + rec.nonce && q.from && String(q.from.id) === chat;
-      var replied = m && m.chat && String(m.chat.id) === chat && typeof m.text === "string" &&
-        Number(m.date) * 1000 >= armed;
-      if (!tapped && !replied) return false;
-      rec.acked = true; rec.ackedAt = nowIso;
-      if (tapped) {
-        try { sentinelleTelegramApi_(props, "answerCallbackQuery",
-          { callback_query_id: q.id, text: "OK, rappels arrêtés." }); } catch (_) {}
-      }
-      return true;
-    });
-  } catch (_) { /* cannot read acks: keep reminding, never block the cycle */ }
-  if (!rec.acked) {
+  if (chat) {
     try {
-      sentinelleTelegramApi_(props, "sendMessage", {
-        chat_id: chat, disable_web_page_preview: true,
-        text: "🔁 RAPPEL " + (rec.sent + 1) + "/" + DOOMSDAY_BOOKING_V1.maxReminders + "\n" + rec.summary +
-          "\n\nAppuie sur « J'ai vu » (ou réponds n'importe quoi) pour arrêter les rappels.",
-        reply_markup: { inline_keyboard: [[{ text: "✅ J'ai vu", callback_data: "seen:" + rec.nonce }]] }
+      var updates = sentinelleTelegramApi_(props, "getUpdates", { limit: 100, timeout: 0 });
+      (Array.isArray(updates) ? updates : []).some(function(u) {
+        var q = u && u.callback_query, m = u && u.message;
+        var tapped = q && q.data === "seen:" + rec.nonce && q.from && String(q.from.id) === chat;
+        var replied = m && m.chat && String(m.chat.id) === chat && typeof m.text === "string" &&
+          Number(m.date) * 1000 >= armed;
+        if (!tapped && !replied) return false;
+        rec.acked = true; rec.ackedAt = nowIso;
+        if (tapped) {
+          try { sentinelleTelegramApi_(props, "answerCallbackQuery",
+            { callback_query_id: q.id, text: "OK, rappels arrêtés." }); } catch (_) {}
+        }
+        return true;
       });
+    } catch (_) { /* cannot read acks: keep reminding, never block the cycle */ }
+  }
+  var delivered = false;
+  if (!rec.acked) {
+    var n = rec.sent + 1, total = DOOMSDAY_BOOKING_V1.maxReminders;
+    var head = String(rec.summary).split("\n")[0];
+    if (chat) {
+      try {
+        sentinelleTelegramApi_(props, "sendMessage", {
+          chat_id: chat, disable_web_page_preview: true,
+          text: "🔁 RAPPEL " + n + "/" + total + "\n" + rec.summary +
+            "\n\nAppuie sur « J'ai vu » (ou réponds n'importe quoi) pour arrêter les rappels.",
+          reply_markup: { inline_keyboard: [[{ text: "✅ J'ai vu", callback_data: "seen:" + rec.nonce }]] }
+        });
+        delivered = true;
+      } catch (_) {}
+    }
+    var mailSteps = DOOMSDAY_BOOKING_V1.mailReminderSteps;
+    var mailEnabled = props.getProperty(DOOMSDAY_BOOKING_V1.imaxPriorityKey) !== "false" &&
+      Array.isArray(mailSteps) && typeof MailApp !== "undefined" &&
+      typeof MailApp.getRemainingDailyQuota === "function";
+    var mailDue = mailEnabled && mailSteps.indexOf(n) !== -1;
+    if (mailDue) {
+      try {
+        if (MailApp.getRemainingDailyQuota() > DOOMSDAY_BOOKING_V1.mailQuotaReserve) {
+          sentinelleSendMail_(props, "🔁 RAPPEL " + n + "/" + total + " — " + head.slice(0, 120),
+            rec.summary + "\n\nRappel automatique. Pour arrêter : appuie sur « J'ai vu » dans Telegram " +
+            "(ou réponds n'importe quoi au bot). Sinon les rappels s'arrêtent seuls après une heure.");
+          delivered = true;
+        }
+      } catch (_) {}
+    }
+    var hasLaterMailStep = mailEnabled && mailSteps.some(function(step) { return step > n; });
+    // Advance step on delivery, or when a Telegram-only step failed while later
+    // e-mail milestones (6, 9, 12) remain, so a Telegram outage never blocks e-mail reminders.
+    if (delivered || (!mailDue && hasLaterMailStep)) {
       rec.sent++;
-    } catch (_) {}
+      rec.lastTickAt = nowIso;
+    }
   }
   props.setProperty(DOOMSDAY_BOOKING_V1.criticalKey, JSON.stringify(rec));
-  return rec.acked ? "ACKNOWLEDGED" : "REMINDED";
+  return rec.acked ? "ACKNOWLEDGED" : delivered ? "REMINDED" : "FAILED";
 }
 
 /**
