@@ -1,9 +1,7 @@
 name: Sentinelle Doomsday (Pathé)
+# Scheduled Playwright cron disabled: production monitoring runs on Google Apps Script
+# via the official Pathé JSON API. Manual dispatch remains available if needed.
 on:
-  schedule:
-    # Every five minutes, offset from the top of the hour to reduce congestion.
-    - cron: '3-59/5 0-23 16-30 11 *'
-    - cron: '3-59/5 0-23 1-21 12 *'
   workflow_dispatch:
     inputs:
       dry_run:
