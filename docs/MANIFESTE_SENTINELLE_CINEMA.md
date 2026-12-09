@@ -1,17 +1,17 @@
 # Manifeste — SENTINELLE CINEMA
 
 **Directive du porteur du projet — 27 novembre 2026**
-**Statut : vision approuvée ; chantier différé. Arrêt de la mission Doomsday demandé le 9 décembre 2026 ; voir section 8 pour la décision et le retour d'expérience.**
+**Statut : mission Doomsday clôturée le 9 décembre 2026, arrêt technique confirmé par Claude ; vision Sentinelle Cinema approuvée, lancement différé. Voir section 8.**
 
 ## 1. Vision du propriétaire
 
 Je souhaite capitaliser sur le travail accompli pour Doomsday afin que la prochaine surveillance de film ne nécessite plus de reconstruire toute la plomberie technique. Je veux conserver un moteur générique et une plateforme sur laquelle il suffit de désigner un film, un cinéma et les caractéristiques recherchées. Le système doit ensuite prendre en charge la surveillance et les alertes de façon autonome.
 
-Doomsday est notre preuve de concept en conditions réelles. Le 26 novembre 2026, les premières alertes de réservation Pathé Californie ont été reçues sur les séances du 16 au 22 décembre. L'objectif prioritaire actuel reste la détection de l'ouverture IMAX, avec confirmation du format Laser lorsque les données le permettent.
+Doomsday est notre preuve de concept en conditions réelles. Le 26 novembre 2026, les premières alertes de réservation Pathé Californie ont été reçues sur les séances du 16 au 22 décembre. L'objectif initial prioritaire était la détection de l'ouverture IMAX, avec confirmation du format Laser lorsque les données le permettaient.
 
 ## 2. Condition de lancement
 
-Ne pas lancer la généralisation avant le dénouement de la mission IMAX Doomsday et la décision du propriétaire. Maintenir le service actuel en exploitation ; les correctifs indispensables à sa fiabilité restent autorisés selon les décisions opérationnelles existantes. Cette note ne déclenche aucune migration, aucun nouveau service, aucune dépense ni modification du code de production.
+La mission Doomsday est désormais clôturée. Ne lancer la généralisation que sur décision du propriétaire ; conserver le service arrêté et ses composants réutilisables. Cette note ne déclenche aucune migration, aucun nouveau service, aucune dépense ni modification du code de production.
 
 À la clôture de la mission, établir un retour d'expérience : chronologie des signaux, délais de livraison, alertes manquées ou redondantes, format réellement identifié, quota mesuré et état du déploiement. Identifier les composants à réutiliser, les défauts encore ouverts et la version effectivement déployée avant de refactoriser.
 
@@ -61,7 +61,7 @@ Au-delà du cinéma, concerts, festivals, événements sportifs et autres billet
 - Maintenir une surveillance multi-missions fiable, mesurable et compatible avec les quotas et les sources.
 - Tester les scénarios de régression, les pannes de livraison, la reprise, les doublons et la priorité IMAX avant toute migration.
 - Conserver une procédure de déploiement reproductible, un diagnostic de version et un plan de retour arrière.
-- Ne pas dégrader la Sentinelle Doomsday active pendant la conception.
+- Préserver l'archive et les composants validés de la Sentinelle Doomsday ; ne pas la réactiver sans demande.
 
 ## 7. Références du projet
 
@@ -76,7 +76,7 @@ Les PR empilées et les patchs réels devront être rapprochés avant la génér
 
 ## 8. Retour d'expérience et décision du propriétaire — 9 décembre 2026
 
-**Décision : arrêter la surveillance Doomsday.** Le propriétaire a choisi de voir le film en salle classique, sans attendre une éventuelle diffusion IMAX ultérieure. Il a demandé la désactivation de la Sentinelle. Cette demande clôt l'objectif personnel de surveillance IMAX ; l'arrêt technique reste à confirmer dans Apps Script et Healthchecks (aucun arrêt distant n'est attesté par ce document). Le chantier Sentinelle Cinema demeure une suite possible, à lancer uniquement sur décision du propriétaire.
+**Décision : arrêter la surveillance Doomsday.** Le propriétaire a choisi de voir le film en salle classique, sans attendre une éventuelle diffusion IMAX ultérieure. Il a demandé la désactivation de la Sentinelle. Cette demande clôt l'objectif personnel de surveillance IMAX ; la confirmation de l'arrêt par l'agent opérateur figure ci-dessous. Le chantier Sentinelle Cinema demeure une suite possible, à lancer uniquement sur décision du propriétaire.
 
 ### Faits et diagnostic
 
@@ -110,9 +110,30 @@ Règle de synthèse : **avant de demander comment résoudre le problème, vérif
 
 Ajouter un diagnostic préalable à chaque mission : disponibilité des équipements compatibles, calendrier d'occupation par format, films concurrents, restrictions éventuelles par marché, date limite acceptable et solutions de repli. Le moteur doit pouvoir surveiller la ressource (salle/format) en plus du film. Distinguer explicitement une hypothèse d'une disponibilité confirmée. Le Gate 0 doit précéder l'activation d'une mission.
 
-### Arrêt opérationnel à effectuer
+### Procédure d'arrêt opérationnel appliquée
 
 Dans le projet Apps Script existant : mettre `DOOMSDAY_PRODUCTION_ENABLED=false`, supprimer uniquement le déclencheur `sentinelleProductionTick`, mettre en pause le check Healthchecks associé, puis vérifier `sentinelleProductionStatus()` avec `enabled:false` et l'absence de déclencheur de production. Conserver le code, les métriques, les états et l'historique pour le retour d'expérience ; ne pas relancer de tests perturbateurs. Ne pas modifier les autres projets ou déclencheurs du compte.
 
-**Statut d'arrêt technique : demandé, non vérifié.**
+**Statut d'arrêt technique : confirmé par le rapport de Claude du 9 décembre 2026, non revérifié directement par ChatGPT.**
 
+### Confirmation de clôture technique — 9 décembre 2026
+
+Source : compte rendu de Claude transmis par le propriétaire.
+- Propriété `DOOMSDAY_PRODUCTION_ENABLED=false`, valeur persistante après rechargement.
+- Seul déclencheur `sentinelleProductionTick` supprimé ; aucun déclencheur restant selon le contrôle de l'opérateur.
+- Check Healthchecks dédié mis en pause à 12:04.
+- Dernière exécution à 11:59:52 ; aucune exécution au créneau suivant de 12:04:52, vérification à 12:05:26 (heures du compte rendu).
+- Code, état, métriques, configurations, historique et sauvegarde conservés. Le bundle de base b73e5ce est cité dans le rapport ; les patchs IMAX doivent être rapprochés de l'archive réelle avant une future migration.
+- Aucun redémarrage automatique voulu. Une éventuelle relance nécessite une décision du propriétaire, la vérification de la configuration et de l'échéance, la remise en service du déclencheur et la confirmation du retour de Healthchecks à l'état attendu.
+
+### Ajustement méthodologique — le Gate 0 doit rester léger
+
+La revue de Claude souligne un risque de sur-gouvernance. Le Gate 0 désigne une habitude de réflexion, non une nouvelle chaîne de validation. Pas de registre, veto, comité, formulaire ni livrable imposé pour chaque tâche. Pour un projet significatif, viser un premier contrôle de moins d'une heure, proportionné aux enjeux ; approfondir uniquement les incertitudes déterminantes. Une tâche simple et réversible peut se contenter d'une vérification rapide.
+
+Question centrale : **quel fait extérieur, s'il est faux, rend ce projet inutile, et pouvons-nous le vérifier immédiatement ?**
+
+Deuxième leçon : préserver un plan B pendant la poursuite du plan A. Les alertes classiques du 26 novembre offraient une possibilité de repli ; attendre exclusivement l'IMAX a réduit les options VOSTFR et les bonnes places disponibles. Évaluer le coût et la réversibilité du repli, le sécuriser lorsqu'il est justifié et autorisé, et fixer un seuil temporel de bascule. Ne jamais engager d'achat sans accord.
+
+Exemple BRVM : distinguer sous-évaluation théorique et opportunité effectivement exécutable. Vérifier liquidité, profondeur, coûts, délais et taille des ordres envisagés ; ne pas assimiler un titre peu liquide à un titre nécessairement sans intérêt. Adapter l'analyse à l'horizon d'investissement, sans ajouter une procédure inutile.
+
+**Principe transversal : analyser les conditions du succès avant d'optimiser la solution, préserver les alternatives, rester agile.**
