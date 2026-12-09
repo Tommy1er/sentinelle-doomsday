@@ -137,3 +137,11 @@ Deuxième leçon : préserver un plan B pendant la poursuite du plan A. Les aler
 Exemple BRVM : distinguer sous-évaluation théorique et opportunité effectivement exécutable. Vérifier liquidité, profondeur, coûts, délais et taille des ordres envisagés ; ne pas assimiler un titre peu liquide à un titre nécessairement sans intérêt. Adapter l'analyse à l'horizon d'investissement, sans ajouter une procédure inutile.
 
 **Principe transversal : analyser les conditions du succès avant d'optimiser la solution, préserver les alternatives, rester agile.**
+
+### Précision du retour d'expérience — surconfiance et valeur du plan B (9 décembre 2026)
+
+Le plan de repli avait été envisagé dès le départ : réserver une séance classique convenable, puis voir le film de nouveau en IMAX si ce format devenait disponible. Il a été abandonné en raison d'une conviction insuffisamment étayée que l'IMAX serait proposé à temps. Les alertes réelles du 26 novembre n'ont donc pas été exploitées pour sécuriser l'alternative ; au 9 décembre, les bonnes places VOSTFR étaient devenues rares selon le constat du propriétaire.
+
+Le biais à prévenir est la **surconfiance dans une hypothèse non vérifiée**, notamment lorsqu'elle est renforcée par l'enthousiasme collectif. Distinguer le résultat essentiel du résultat optimal ; ne pas sacrifier le premier au second sans évaluer le coût d'opportunité. Une option de repli n'a de valeur que si elle demeure accessible lorsque le scénario principal échoue. Examiner sa disponibilité, sa durée de validité, son coût, sa réversibilité et le risque d'attendre. Si le coût est acceptable, proposer de la sécuriser tôt, avec accord du propriétaire, tout en poursuivant l'objectif optimal. Si l'option est coûteuse ou irréversible, comparer explicitement les compromis plutôt que réserver par principe.
+
+Responsabilité collective : les agents doivent contredire une conviction partagée lorsque les preuves manquent. Ne pas confondre confiance dans notre capacité technique et probabilité de réalisation d'un événement externe. Ce réflexe s'applique à tous les projets ; il ne justifie ni une nouvelle bureaucratie ni des achats ou engagements sans autorisation.
