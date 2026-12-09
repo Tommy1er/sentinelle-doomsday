@@ -1,7 +1,7 @@
 # Manifeste — SENTINELLE CINEMA
 
 **Directive du porteur du projet — 27 novembre 2026**
-**Statut : vision approuvée ; chantier différé. Next step final de Sentinelle Doomsday.**
+**Statut : vision approuvée ; chantier différé. Arrêt de la mission Doomsday demandé le 9 décembre 2026 ; voir section 8 pour la décision et le retour d'expérience.**
 
 ## 1. Vision du propriétaire
 
@@ -71,3 +71,48 @@ Au-delà du cinéma, concerts, festivals, événements sportifs et autres billet
 Les PR empilées et les patchs réels devront être rapprochés avant la généralisation ; ce manifeste n'est pas un certificat de conformité du déploiement actuel.
 
 **Décision du propriétaire : attendre le dénouement IMAX, puis traiter cette vision comme le chantier final de Doomsday et le point de départ de Sentinelle Cinema.**
+
+---
+
+## 8. Retour d'expérience et décision du propriétaire — 9 décembre 2026
+
+**Décision : arrêter la surveillance Doomsday.** Le propriétaire a choisi de voir le film en salle classique, sans attendre une éventuelle diffusion IMAX ultérieure. Il a demandé la désactivation de la Sentinelle. Cette demande clôt l'objectif personnel de surveillance IMAX ; l'arrêt technique reste à confirmer dans Apps Script et Healthchecks (aucun arrêt distant n'est attesté par ce document). Le chantier Sentinelle Cinema demeure une suite possible, à lancer uniquement sur décision du propriétaire.
+
+### Faits et diagnostic
+
+- La Sentinelle a détecté les ouvertures de réservations classiques le 26 novembre et transmis les notifications.
+- Les contrôles et patchs de production ont amélioré la fiabilité de la détection et la priorité IMAX.
+- Le 9 décembre, le propriétaire a constaté sur Pathé la programmation IMAX de Dune : Troisième partie, à raison de cinq séances quotidiennes jusqu'au 22 décembre. Pathé Californie ne dispose que d'une salle IMAX Laser. Une exclusivité commerciale internationale de Dune a été évoquée, mais ses conditions exactes au Maroc et une éventuelle diffusion IMAX ultérieure de Doomsday ne sont pas établies par ce constat.
+- Le système de surveillance n'était pas en mesure de créer la capacité de projection ni de modifier les décisions commerciales du cinéma. Le résultat IMAX recherché n'a pas été obtenu à la date de clôture.
+
+### Erreur fondamentale
+
+Nous avons optimisé la solution technique avant de valider suffisamment la faisabilité de l'objectif réel et ses dépendances externes. Nous avons surveillé le film sans d'abord étudier la ressource rare dont dépendait le résultat : la salle IMAX, son calendrier, les films concurrents, les droits de diffusion et les éventuelles exclusivités.
+
+Le succès technique n'est pas équivalent au succès de la mission. L'erreur est collective : le cadrage initial n'a pas suffisamment challengé l'hypothèse de disponibilité IMAX à la sortie du film. Ce n'est pas une preuve que l'IMAX de Doomsday sera impossible à toute date.
+
+### Compétence transversale acquise — cadrage stratégique et faisabilité systémique (Gate 0)
+
+Directive du propriétaire : appliquer cette leçon à tous les futurs projets, pas seulement à la billetterie.
+
+Avant d'engager des développements ou des dépenses significatives :
+1. Définir le résultat réel attendu et son échéance ; distinguer ce résultat des moyens techniques et des métriques intermédiaires.
+2. Cartographier les conditions nécessaires, les ressources rares, les acteurs externes, les droits, les contraintes commerciales, réglementaires, économiques et opérationnelles.
+3. Identifier les hypothèses critiques, notamment celles qui échappent à notre contrôle. Chercher activement des preuves contradictoires et tester d'abord les hypothèses dont l'invalidation rendrait la mission inutile.
+4. Examiner l'écosystème entier : concurrents, alternatives, dépendances, calendriers, capacité disponible. Ne pas confondre absence de signal et absence de possibilité ; ne pas confondre un système fonctionnel et un objectif réalisable.
+5. Effectuer une vérification de faisabilité proportionnée au coût, au risque et à la réversibilité du projet. Documenter les faits, les inconnues, les risques résiduels, les solutions de repli et une décision GO / GO conditionnel / NO GO.
+6. Concevoir la solution après ce cadrage, puis réévaluer les hypothèses externes lorsque l'environnement change. Fixer des critères d'arrêt pour éviter de poursuivre mécaniquement un objectif devenu sans intérêt.
+7. Chaque agent doit pouvoir contester une hypothèse de départ et proposer un angle d'analyse différent. Ne pas limiter la réflexion à l'exécution littérale de la tâche.
+
+Règle de synthèse : **avant de demander comment résoudre le problème, vérifier que nous résolvons le bon problème, que son résultat est atteignable et que les conditions nécessaires sont réunies ou raisonnablement susceptibles de l'être.**
+
+### Application à Sentinelle Cinema
+
+Ajouter un diagnostic préalable à chaque mission : disponibilité des équipements compatibles, calendrier d'occupation par format, films concurrents, restrictions éventuelles par marché, date limite acceptable et solutions de repli. Le moteur doit pouvoir surveiller la ressource (salle/format) en plus du film. Distinguer explicitement une hypothèse d'une disponibilité confirmée. Le Gate 0 doit précéder l'activation d'une mission.
+
+### Arrêt opérationnel à effectuer
+
+Dans le projet Apps Script existant : mettre `DOOMSDAY_PRODUCTION_ENABLED=false`, supprimer uniquement le déclencheur `sentinelleProductionTick`, mettre en pause le check Healthchecks associé, puis vérifier `sentinelleProductionStatus()` avec `enabled:false` et l'absence de déclencheur de production. Conserver le code, les métriques, les états et l'historique pour le retour d'expérience ; ne pas relancer de tests perturbateurs. Ne pas modifier les autres projets ou déclencheurs du compte.
+
+**Statut d'arrêt technique : demandé, non vérifié.**
+
